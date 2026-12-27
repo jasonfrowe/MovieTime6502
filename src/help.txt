@@ -1,2 +1,11 @@
-This information is displayed with the HELP and INFO monitor commands.
-Please change it to suit your project.
+MovieTime plays movies with sound. Make them with tools/movietime.py:
+https://github.com/jasonfrowe/MovieTime6502
+
+  MovieTime [folder or file.mtv]
+
+Menu:   Arrows, PgUp, PgDn  choose      Enter      play, open
+        Backspace  the folder above     Q          quit
+Movie:  Space  pause                    Esc        back to the menu
+        Left, Right  10 seconds         Up, Down   1 minute
+        PgUp, PgDn   5 minutes          0-9        tenths of the movie
+        I  numbers about the drive and the sound

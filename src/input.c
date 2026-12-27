@@ -1,230 +1,111 @@
-/*
- * input.c — Gamepad and keyboard input for MovieTime6502
- *
- * Reads RP6502 XRAM-mapped HID state each frame and exposes four
- * media-player actions with both edge (pressed) and level (held) queries.
- *
- * Default mappings
- * ----------------
- * ACTION_PLAY_PAUSE  : Space / Enter            |  gamepad START
- * ACTION_STOP        : Escape / Q               |  gamepad SELECT
- * ACTION_FAST_FORWARD: Right Arrow / L          |  D-Pad Right / R1
- * ACTION_REWIND      : Left Arrow  / J          |  D-Pad Left  / L1
- *
- * Gamepad buttons can be remapped at runtime by placing JOYSTICK_CA.DAT
- * (preferred) or JOYSTICK.DAT on the USB drive.  File format:
- *   1 byte   num_mappings
- *   N × 3 bytes  { uint8_t action_id, uint8_t field, uint8_t mask }
- * where field is GP_FIELD_DPAD/STICKS/BTN0/BTN1 and action_id is a
- * MediaAction enum value.  The file replaces only the primary gamepad
- * binding for each listed action; keyboard bindings are unchanged.
- */
-
-#include <rp6502.h>
-#include <stdio.h>
-#include <stdint.h>
-#include <stdbool.h>
-#include <string.h>
-#include <fcntl.h>
-#include <unistd.h>
 #include "input.h"
-#include "usb_hid_keys.h"
 
-// ---------------------------------------------------------------------------
-// Shared state
-// ---------------------------------------------------------------------------
+#include <string.h>
 
-uint8_t   keystates[KEYBOARD_BYTES];
-gamepad_t gamepad[GAMEPAD_COUNT];
+#include "hidkeys.h"
+#include "xram.h"
 
-// Previous-frame raw state for edge detection
-static uint8_t    prev_keystates[KEYBOARD_BYTES];
-static gamepad_t  prev_gamepad[GAMEPAD_COUNT];
+#define PADS 4
+#define PAD_SIZE 10
+#define PAD_CONNECTED 0x80
 
-// ---------------------------------------------------------------------------
-// Button mapping table — one entry per MediaAction
-// ---------------------------------------------------------------------------
-static ButtonMapping mappings[ACTION_COUNT];
+#define KEY(k) ((k) >> 3), (1 << ((k) & 7))
+#define PAD(field, mask) (32 + (field)), (mask) // After the keyboard's 32 bytes
 
-static void set_default_mappings(void)
-{
-    memset(mappings, 0, sizeof(mappings));
+// Repeats, in frames: how long until the first one; and until the next
+#define DELAY 24
 
-    mappings[ACTION_PLAY_PAUSE].keyboard_key   = KEY_SPACE;
-    mappings[ACTION_PLAY_PAUSE].keyboard_key2  = KEY_ENTER;
-    mappings[ACTION_PLAY_PAUSE].gamepad_field  = GP_FIELD_BTN1;
-    mappings[ACTION_PLAY_PAUSE].gamepad_mask   = GP_BTN_START;
+typedef struct {
+    uint8_t byte, mask;
+    uint8_t action;
+    uint8_t repeat; // 0: it doesn't
+} control_t;
 
-    mappings[ACTION_STOP].keyboard_key   = KEY_ESC;
-    mappings[ACTION_STOP].keyboard_key2  = KEY_Q;
-    mappings[ACTION_STOP].gamepad_field  = GP_FIELD_BTN1;
-    mappings[ACTION_STOP].gamepad_mask   = GP_BTN_SELECT;
+static const control_t controls[] = {
+    {KEY(HID_KEY_ESCAPE), ACTION_BACK, 0},
+    {KEY(HID_KEY_BACKSPACE), ACTION_BACK, 0},
+    {KEY(HID_KEY_Q), ACTION_QUIT, 0},
+    {KEY(HID_KEY_ARROW_UP), ACTION_UP, 4},
+    {KEY(HID_KEY_ARROW_DOWN), ACTION_DOWN, 4},
+    {KEY(HID_KEY_ARROW_LEFT), ACTION_LEFT, 8},
+    {KEY(HID_KEY_ARROW_RIGHT), ACTION_RIGHT, 8},
+    {KEY(HID_KEY_PAGE_UP), ACTION_PAGE_UP, 8},
+    {KEY(HID_KEY_PAGE_DOWN), ACTION_PAGE_DOWN, 8},
+    {KEY(HID_KEY_HOME), ACTION_FIRST, 0},
+    {KEY(HID_KEY_END), ACTION_LAST, 0},
+    {KEY(HID_KEY_ENTER), ACTION_OK, 0},
+    {KEY(HID_KEY_SPACE), ACTION_PAUSE, 0},
+    {KEY(HID_KEY_I), ACTION_NUMBERS, 0},
+    {KEY(HID_KEY_0), ACTION_0, 0},
+    {KEY(HID_KEY_1), ACTION_0 + 1, 0},
+    {KEY(HID_KEY_2), ACTION_0 + 2, 0},
+    {KEY(HID_KEY_3), ACTION_0 + 3, 0},
+    {KEY(HID_KEY_4), ACTION_0 + 4, 0},
+    {KEY(HID_KEY_5), ACTION_0 + 5, 0},
+    {KEY(HID_KEY_6), ACTION_0 + 6, 0},
+    {KEY(HID_KEY_7), ACTION_0 + 7, 0},
+    {KEY(HID_KEY_8), ACTION_0 + 8, 0},
+    {KEY(HID_KEY_9), ACTION_0 + 9, 0},
+    {PAD(0, 0x01), ACTION_UP, 4},
+    {PAD(0, 0x02), ACTION_DOWN, 4},
+    {PAD(0, 0x04), ACTION_LEFT, 8},
+    {PAD(0, 0x08), ACTION_RIGHT, 8},
+    {PAD(2, 0x01), ACTION_OK, 0}, // A
+    {PAD(2, 0x02), ACTION_BACK, 0}, // B
+    {PAD(2, 0x10), ACTION_NUMBERS, 0}, // Y
+    {PAD(2, 0x40), ACTION_PAGE_UP, 8}, // L1
+    {PAD(2, 0x80), ACTION_PAGE_DOWN, 8}, // R1
+    {PAD(3, 0x04), ACTION_BACK, 0}, // Select
+    {PAD(3, 0x08), ACTION_PAUSE, 0}, // Start
+    {PAD(3, 0x10), ACTION_QUIT, 0}, // Home
+};
+#define CONTROLS (sizeof(controls) / sizeof(controls[0]))
 
-    mappings[ACTION_FAST_FORWARD].keyboard_key   = KEY_RIGHT;
-    mappings[ACTION_FAST_FORWARD].keyboard_key2  = KEY_L;
-    mappings[ACTION_FAST_FORWARD].gamepad_field  = GP_FIELD_DPAD;
-    mappings[ACTION_FAST_FORWARD].gamepad_mask   = GP_DPAD_RIGHT;
-    mappings[ACTION_FAST_FORWARD].gamepad_field2 = GP_FIELD_BTN0;
-    mappings[ACTION_FAST_FORWARD].gamepad_mask2  = GP_BTN_R1;
+static uint8_t now[36], before[36]; // The keyboard, and the first gamepad's buttons
+static const control_t *held;       // The last one pressed
+static uint8_t held_action, held_for;
 
-    mappings[ACTION_REWIND].keyboard_key   = KEY_LEFT;
-    mappings[ACTION_REWIND].keyboard_key2  = KEY_J;
-    mappings[ACTION_REWIND].gamepad_field  = GP_FIELD_DPAD;
-    mappings[ACTION_REWIND].gamepad_mask   = GP_DPAD_LEFT;
-    mappings[ACTION_REWIND].gamepad_field2 = GP_FIELD_BTN0;
-    mappings[ACTION_REWIND].gamepad_mask2  = GP_BTN_L1;
+static void read(void) {
+    xram0_read(now, XRAM_KEYBOARD, 32);
+    memset(now + 32, 0, 4);
+    for (uint8_t p = 0; p < PADS; ++p) {
+        xram0_read(now + 32, XRAM_GAMEPADS + p * PAD_SIZE, 4);
+        if (now[32] & PAD_CONNECTED) return;
+    }
+    memset(now + 32, 0, 4);
 }
 
-// ---------------------------------------------------------------------------
-// Joystick remapper file loader
-// Tries JOYSTICK_CA.DAT first, falls back to JOYSTICK.DAT.
-// Only the primary gamepad binding is replaced; keyboard keys are kept.
-// ---------------------------------------------------------------------------
-static void load_joystick_config(void)
-{
-    typedef struct {
-        uint8_t action_id;
-        uint8_t field;
-        uint8_t mask;
-    } JoystickMapping;
+void input_init(void) {
+    xram0_set(XRAM_KEYBOARD, 0, 32);
+    xram0_set(XRAM_GAMEPADS, 0, PADS * PAD_SIZE);
+    xreg(0, 0, 0x00, XRAM_KEYBOARD);
+    xreg(0, 0, 0x02, XRAM_GAMEPADS);
+    memset(before, 0xFF, sizeof(before)); // The Enter that started the program isn't for us
+}
 
-    int fd = open("JOYSTICK_CA.DAT", O_RDONLY);
-    if (fd < 0)
-        fd = open("JOYSTICK.DAT", O_RDONLY);
-    if (fd < 0)
-        return; // No config file present; keep defaults
-
-    uint8_t num_mappings = 0;
-    if (read(fd, &num_mappings, 1) != 1 || num_mappings == 0) {
-        close(fd);
-        return;
-    }
-
-    JoystickMapping file_map[ACTION_COUNT];
-    if (num_mappings > ACTION_COUNT)
-        num_mappings = ACTION_COUNT;
-
-    int bytes = (int)num_mappings * (int)sizeof(JoystickMapping);
-    if (read(fd, file_map, bytes) != bytes) {
-        close(fd);
-        return;
-    }
-    close(fd);
-
-    uint8_t i;
-    for (i = 0; i < num_mappings; i++) {
-        if (file_map[i].action_id < ACTION_COUNT) {
-            mappings[file_map[i].action_id].gamepad_field = file_map[i].field;
-            mappings[file_map[i].action_id].gamepad_mask  = file_map[i].mask;
-            // Clear secondary mapping when remapped so it won't override intent
-            mappings[file_map[i].action_id].gamepad_mask2 = 0;
+action_t input_read(uint8_t frames) {
+    action_t action = ACTION_NONE;
+    read();
+    const control_t *c = controls;
+    for (uint8_t i = CONTROLS; i; --i, ++c) {
+        if (now[c->byte] & ~before[c->byte] & c->mask) {
+            held = c;
+            held_for = 0;
+            action = held_action = c->action;
+            break;
         }
     }
-    puts("Joystick config loaded.");
-}
-
-// ---------------------------------------------------------------------------
-// Internal: test raw button state using the mapping table
-// ---------------------------------------------------------------------------
-static uint8_t field_byte(const gamepad_t *gp, uint8_t field)
-{
-    switch (field) {
-        case GP_FIELD_DPAD:   return gp->dpad;
-        case GP_FIELD_STICKS: return gp->sticks;
-        case GP_FIELD_BTN0:   return gp->btn0;
-        case GP_FIELD_BTN1:   return gp->btn1;
-        default:              return 0;
+    if (!action && held) {
+        if (!(now[held->byte] & held->mask) || !held->repeat) {
+            held = 0;
+        } else {
+            held_for += frames;
+            if (held_for >= DELAY) {
+                held_for = DELAY - held->repeat;
+                action = held_action;
+            }
+        }
     }
+    memcpy(before, now, sizeof(before));
+    return action;
 }
-
-static bool _raw_active(MediaAction action,
-                         const uint8_t *ks, const gamepad_t *gp)
-{
-    if (action >= ACTION_COUNT) return false;
-    const ButtonMapping *m = &mappings[action];
-
-    // Keyboard — primary key
-    if (m->keyboard_key && (ks[m->keyboard_key >> 3] & (1u << (m->keyboard_key & 7u))))
-        return true;
-    // Keyboard — secondary key
-    if (m->keyboard_key2 && (ks[m->keyboard_key2 >> 3] & (1u << (m->keyboard_key2 & 7u))))
-        return true;
-
-    // Gamepad — only when a pad is connected
-    if (!(gp[0].dpad & GP_CONNECTED))
-        return false;
-
-    // Primary gamepad binding
-    if (m->gamepad_mask && (field_byte(&gp[0], m->gamepad_field) & m->gamepad_mask))
-        return true;
-    // Secondary gamepad binding
-    if (m->gamepad_mask2 && (field_byte(&gp[0], m->gamepad_field2) & m->gamepad_mask2))
-        return true;
-
-    return false;
-}
-
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
-
-void init_input(void)
-{
-    // Register XRAM addresses with the RP6502 firmware so the Pico
-    // actually writes keyboard and gamepad data into XRAM each frame.
-    xregn(0, 0, 0, 1, KEYBOARD_INPUT);
-    xregn(0, 0, 2, 1, GAMEPAD_INPUT);
-
-    set_default_mappings();
-    load_joystick_config();
-
-    memset(keystates,      0, sizeof(keystates));
-    memset(prev_keystates, 0, sizeof(prev_keystates));
-    memset(gamepad,        0, sizeof(gamepad));
-    memset(prev_gamepad,   0, sizeof(prev_gamepad));
-}
-
-void poll_input(void)
-{
-    uint8_t i;
-
-    // Save previous state for edge detection
-    memcpy(prev_keystates, keystates, sizeof(keystates));
-    memcpy(prev_gamepad,   gamepad,   sizeof(gamepad));
-
-    // Read keyboard bitfield (256 keys packed 8 per byte)
-    RIA.addr0 = KEYBOARD_INPUT;
-    RIA.step0 = 1;
-    for (i = 0; i < KEYBOARD_BYTES; i++)
-        keystates[i] = RIA.rw0;
-
-    // Read gamepad data (10 bytes × 4 pads)
-    RIA.addr0 = GAMEPAD_INPUT;
-    RIA.step0 = 1;
-    for (i = 0; i < GAMEPAD_COUNT; i++) {
-        gamepad[i].dpad   = RIA.rw0;
-        gamepad[i].sticks = RIA.rw0;
-        gamepad[i].btn0   = RIA.rw0;
-        gamepad[i].btn1   = RIA.rw0;
-        gamepad[i].lx     = (int8_t)RIA.rw0;
-        gamepad[i].ly     = (int8_t)RIA.rw0;
-        gamepad[i].rx     = (int8_t)RIA.rw0;
-        gamepad[i].ry     = (int8_t)RIA.rw0;
-        gamepad[i].l2     = RIA.rw0;
-        gamepad[i].r2     = RIA.rw0;
-    }
-}
-
-// Rising-edge: active now but was NOT active last frame.
-bool action_pressed(MediaAction action)
-{
-    return _raw_active(action, keystates, gamepad) &&
-           !_raw_active(action, prev_keystates, prev_gamepad);
-}
-
-// Level: currently active (held).
-bool action_held(MediaAction action)
-{
-    return _raw_active(action, keystates, gamepad);
-}
-
