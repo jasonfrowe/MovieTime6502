@@ -7,6 +7,12 @@ Plays movies with sound from a USB drive on the [Picocomputer 6502](https://pico
 
 You need firmware **0.44 or newer**. The tests run on 0.47. On hardware, an old USB stick plays the best quality without a late frame.
 
+## Movies to try
+
+[Sample movies](https://github.com/jasonfrowe/MovieTime6502/releases/tag/sample-movies): *Big Buck Bunny*, all of it (507 MB) or a minute
+(48 MB). It's © 2008 Blender Foundation, [bigbuckbunny.org](https://www.bigbuckbunny.org),
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). At 30 frames a second it needs about 800 KB/s.
+
 ## Making a movie
 
 On your computer, with [ffmpeg](https://ffmpeg.org/) and Python:

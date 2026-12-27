@@ -12,7 +12,8 @@ the keys too. docs/format.md is the file format: `tools/movietime.py`, `src/movi
 - The encoder needs numpy (`.venv/`) and ffmpeg.
 - In the emulator: `rp6502-emu MovieTime.rp6502 -- FOLDER_OR_MOVIE`. Its drive takes no time: it says nothing about speed. The tests set
   `test_read_ms` for a slow one.
-- Movies are in `Movies/`, for personal use: never in Git or in a release. Commit and push only when the user says so.
+- Movies are in `Movies/`, for personal use: never in Git or in a release. The exception: movies with a free
+  license go in the release `sample-movies`, with their credit, never in Git. Commit and push only when the user says so.
 - Hardware and OS docs: https://picocomputer.github.io/ The firmware's source is in `../rp6502`.
 
 ## Playing (`play.c`)
