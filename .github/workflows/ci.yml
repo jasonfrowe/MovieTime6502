@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # Where the tests look for llvm-objdump
+      - name: Install llvm-mos
+        run: |
+          mkdir -p "$HOME/.rp6502/llvm-mos"
+          curl -sSfL https://github.com/llvm-mos/llvm-mos-sdk/releases/latest/download/llvm-mos-linux.tar.xz | tar -xJ -C "$HOME/.rp6502/llvm-mos" --strip-components=1
+          echo "$HOME/.rp6502/llvm-mos/bin" >> "$GITHUB_PATH"
+
+      # The emulator is linked with them, also when it runs without a window
+      - name: Install the libraries of the emulator and the tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgles2 libx11-6 libxi6 libxcursor1 libpulse0 ffmpeg python3-numpy
+
+      - name: Build
+        run: |
+          cmake --preset llvm-mos/Release
+          cmake --build --preset llvm-mos/Release -j4
+
+      - name: Test in the emulator
+        run: /usr/bin/python3 tests/run.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MovieTime
+          path: build/llvm-mos/release/MovieTime/MovieTime.rp6502
