@@ -17,6 +17,7 @@ typedef enum {
     ACTION_PAUSE,
     ACTION_BACK,
     ACTION_NUMBERS, // About the drive and the sound
+    ACTION_MENU,
     ACTION_QUIT,
     ACTION_0,       // to 9
 } action_t;

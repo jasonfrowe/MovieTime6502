@@ -16,6 +16,7 @@
 #define BAR_LINES 4
 
 static bool shown, numbers;
+static uint8_t menu; // The line chosen, or 0
 static uint8_t left; // Frames until it goes
 static uint8_t dirty; // A bit for each row
 static uint8_t filled, wanted; // Of the bar
@@ -51,6 +52,7 @@ void osd_init(void) {
     second = 0xFFFFFFFF;
     state = STOPPED;
     left = 0;
+    menu = 0;
     since = 255;
     move(false);
 }
@@ -60,6 +62,12 @@ void osd_wake(void) {
     if (shown) return;
     dirty = 0x0F;
     since = 255;
+}
+
+void osd_menu(uint8_t line) {
+    menu = line;
+    osd_wake();
+    dirty |= 8;
 }
 
 void osd_numbers(void) {
@@ -74,7 +82,7 @@ void osd_frame(uint8_t frames) {
         dirty |= 1;
     }
     since = since > 255 - frames ? 255 : since + frames;
-    if (state == PAUSED || numbers) left = SHOW_FRAMES;
+    if (state == PAUSED || numbers || menu) left = SHOW_FRAMES;
     else if (left > frames) left -= frames;
     else left = 0;
     if (!left && shown) move(false);
@@ -107,6 +115,12 @@ static void draw_times(void) {
 static void draw_numbers(void) {
     char s[80], *c = s;
     text_begin(DIM, PANEL);
+    if (menu) {
+        text_put(5, "RESUME", 6, menu == 1 ? BRIGHT : DIM);
+        text_put(17, "MOVIE LIST", 10, menu == 2 ? BRIGHT : DIM);
+        text_char(menu == 1 ? 3 : 15, GLYPH_PLAY, ACCENT);
+        return;
+    }
     if (!numbers) {
         text_put(3, "Space: pause   Arrows: 10 s, 1 min   0-9: tenths   I: numbers   Esc: menu", 74, DIM);
         return;

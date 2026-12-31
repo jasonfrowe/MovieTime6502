@@ -14,6 +14,7 @@ void text_screen(uint16_t at, uint8_t rows, int16_t y); // Where text goes, and 
 void text_begin(uint8_t color, uint8_t back);
 void text_put(uint8_t x, const char *s, uint8_t most, uint8_t color); // With an ellipsis if it's longer
 void text_char(uint8_t x, uint8_t c, uint8_t color);
+void text_box(uint8_t x, uint8_t n, uint8_t back);                    // Blank, in another color
 void text_right(uint8_t end, const char *s, uint8_t color); // Its last character is before end
 void text_show(uint8_t row, uint8_t from, uint8_t to);      // to: one past the last column
 

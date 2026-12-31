@@ -23,6 +23,7 @@ extern play_t play;
 bool play_start(const char *path);
 void play_poll(void);              // As often as possible
 void play_vsync(uint8_t n);        // Right after each vsync
+void play_hold(bool hold); // Pause, or go on
 void play_pause(void);
 void play_skip(int16_t seconds);
 void play_tenth(uint8_t n);        // 0 is the start

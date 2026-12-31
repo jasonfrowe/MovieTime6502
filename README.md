@@ -45,13 +45,15 @@ Copy the `.mtv` files and `MovieTime.rp6502` to the drive, and load the ROM. `Mo
 |---|---|---|
 | Choose, play | Arrows, Enter | D-pad, A |
 | Folder above | Backspace | B |
-| Pause | Space | Start |
+| Pause | Space | A, X |
 | 10 seconds | Left, Right | the same |
 | 1 minute | Up (ahead), Down (back) | the same |
 | 5 minutes | PgUp (back), PgDn (ahead) | L1, R1 |
 | Tenths of the movie | 0-9 | |
 | Numbers about the drive | I | Y |
-| Back to the menu, quit | Esc, Q | B, Home |
+| Back to the list | Esc | B |
+| A menu: over the list it has QUIT, and a movie waits for it | M | Start |
+| Quit at once | Q | |
 
 ## How fast is my drive?
 

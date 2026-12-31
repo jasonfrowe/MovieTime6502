@@ -289,6 +289,11 @@ void play_pause(void) {
     }
 }
 
+void play_hold(bool hold) {
+    if (play.state == LOADING) resume = !hold;
+    else if (play.state == (hold ? PLAYING : PAUSED)) play_pause();
+}
+
 static void go(uint32_t frame) {
     if (play.state != PLAYING && play.state != PAUSED && play.state != LOADING) return;
     if (play.state == PLAYING) resume = true;

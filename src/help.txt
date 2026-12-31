@@ -9,3 +9,6 @@ Movie:  Space  pause                    Esc        back to the menu
         Left, Right  10 seconds         Up, Down   1 minute
         PgUp, PgDn   5 minutes          0-9        tenths of the movie
         I  numbers about the drive and the sound
+
+Gamepad: A plays and pauses, B back, Y numbers, Start or M a menu;
+the one over the list has QUIT.

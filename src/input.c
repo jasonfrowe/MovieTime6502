@@ -25,6 +25,7 @@ static const control_t controls[] = {
     {KEY(HID_KEY_ESCAPE), ACTION_BACK, 0},
     {KEY(HID_KEY_BACKSPACE), ACTION_BACK, 0},
     {KEY(HID_KEY_Q), ACTION_QUIT, 0},
+    {KEY(HID_KEY_M), ACTION_MENU, 0},
     {KEY(HID_KEY_ARROW_UP), ACTION_UP, 4},
     {KEY(HID_KEY_ARROW_DOWN), ACTION_DOWN, 4},
     {KEY(HID_KEY_ARROW_LEFT), ACTION_LEFT, 8},
@@ -55,9 +56,8 @@ static const control_t controls[] = {
     {PAD(2, 0x10), ACTION_NUMBERS, 0}, // Y
     {PAD(2, 0x40), ACTION_PAGE_UP, 8}, // L1
     {PAD(2, 0x80), ACTION_PAGE_DOWN, 8}, // R1
-    {PAD(3, 0x04), ACTION_BACK, 0}, // Select
-    {PAD(3, 0x08), ACTION_PAUSE, 0}, // Start
-    {PAD(3, 0x10), ACTION_QUIT, 0}, // Home
+    {PAD(2, 0x08), ACTION_PAUSE, 0}, // X
+    {PAD(3, 0x08), ACTION_MENU, 0}, // Start
 };
 #define CONTROLS (sizeof(controls) / sizeof(controls[0]))
 

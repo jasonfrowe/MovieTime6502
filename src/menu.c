@@ -31,6 +31,13 @@ static bool said_wrong;
 
 static void moved(void);
 
+// The box over the list, with QUIT
+#define BOX_ROW 6
+#define BOX_X 27
+#define BOX_WIDTH 26
+#define BOX_LINES 2
+static uint8_t box; // 0: it's closed; else the line, from 1
+
 #define ALL_ROWS ((1ul << LIST_ROWS) - 1)
 
 void menu_screen(void) {
@@ -78,6 +85,25 @@ void menu_say(const char *s, bool wrong) {
     said = s;
     said_wrong = wrong;
     foot = true;
+}
+
+action_t menu_box(action_t action) {
+    action_t does = ACTION_NONE;
+    if (!box) {
+        if (action != ACTION_MENU) return action;
+        box = 1;
+    } else if (action == ACTION_UP || action == ACTION_DOWN) {
+        box = BOX_LINES + 1 - box;
+    } else if (action == ACTION_OK || action == ACTION_PAUSE) {
+        if (box == BOX_LINES) does = ACTION_QUIT;
+        box = 0;
+    } else if (action == ACTION_MENU || action == ACTION_BACK) {
+        box = 0;
+    } else {
+        return action == ACTION_QUIT ? action : ACTION_NONE;
+    }
+    rows |= ((1ul << (BOX_LINES + 2)) - 1) << BOX_ROW;
+    return does;
 }
 
 void menu_browse(action_t action) {
@@ -157,6 +183,13 @@ static void draw_row(uint8_t r) {
     if (folder_count > LIST_ROWS) {
         uint8_t thumb = (uint32_t)top * (LIST_ROWS - 3) / (folder_count - LIST_ROWS);
         if (r >= thumb && r < thumb + 3) text_char(LIST_END - 1, GLYPH_THUMB, ACCENT);
+    }
+    if (box && r >= BOX_ROW && r < BOX_ROW + BOX_LINES + 2) {
+        static const char *const lines[BOX_LINES] = {"RESUME", "QUIT"};
+        uint8_t n = r - BOX_ROW; // The first and the last are margins
+        text_box(BOX_X, BOX_WIDTH, n == box ? CURSOR : PANEL);
+        if (n == box) text_char(BOX_X + 2, GLYPH_PLAY, ACCENT);
+        if (n && n <= BOX_LINES) text_put(BOX_X + 4, lines[n - 1], 20, n == box ? BRIGHT : PLAIN);
     }
     text_show(ROW_LIST + r, LIST_X, LIST_END);
 }

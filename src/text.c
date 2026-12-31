@@ -50,6 +50,13 @@ void text_put(uint8_t x, const char *s, uint8_t most, uint8_t color) {
     for (; *s && most; ++s, ++x, --most) text_char(x, most == 1 && s[1] ? GLYPH_ELLIPSIS : *s, color);
 }
 
+void text_box(uint8_t x, uint8_t n, uint8_t back) {
+    for (x *= 2; n; --n, x += 2) {
+        line[x] = ' ';
+        line[x + 1] = back << 4;
+    }
+}
+
 void text_right(uint8_t end, const char *s, uint8_t color) {
     text_put(end - strlen(s), s, COLS, color);
 }

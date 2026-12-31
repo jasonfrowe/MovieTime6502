@@ -28,7 +28,32 @@ static uint8_t frames(void) {
 
 // ---- A movie ----
 
+static uint8_t menu; // The line chosen: RESUME or MOVIE LIST. 0: it's closed
+
+// The menu holds the movie. Returns false to leave it
+static bool act_menu(action_t action) {
+    switch (action) {
+    case ACTION_UP:
+    case ACTION_DOWN:
+    case ACTION_LEFT:
+    case ACTION_RIGHT: menu = 3 - menu; break;
+    case ACTION_OK:
+        if (menu == 2) return false;
+    case ACTION_MENU: // It goes on, whatever is chosen
+    case ACTION_BACK:
+    case ACTION_PAUSE:
+        menu = 0;
+        play_hold(false);
+        break;
+    case ACTION_QUIT: quit = true; return false;
+    default: return true;
+    }
+    osd_menu(menu);
+    return true;
+}
+
 static bool act(action_t action) {
+    if (menu) return act_menu(action);
     if (action >= ACTION_0) {
         play_tenth(action - ACTION_0);
         osd_wake();
@@ -46,6 +71,11 @@ static bool act(action_t action) {
     case ACTION_PAGE_DOWN: play_skip(300); break;
     case ACTION_FIRST: play_tenth(0); break;
     case ACTION_NUMBERS: osd_numbers(); return true;
+    case ACTION_MENU:
+        menu = 1;
+        play_hold(true);
+        osd_menu(menu);
+        return true;
     case ACTION_QUIT: quit = true; return false;
     case ACTION_BACK: return false;
     default: return true;
@@ -60,6 +90,7 @@ static void watch(const char *path) {
         menu_say("Can't play this. Is the firmware 0.44 or newer?", true);
         return;
     }
+    menu = 0;
     osd_init();
     osd_wake();
     vsync = RIA.vsync;
@@ -151,7 +182,7 @@ int main(int argc, char **argv) {
             continue;
         }
         menu_frame(n);
-        action_t action = input_read(n);
+        action_t action = menu_box(input_read(n));
         switch (action) {
         case ACTION_OK:
         case ACTION_PAUSE: choose(); break;

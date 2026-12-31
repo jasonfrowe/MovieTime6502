@@ -39,4 +39,15 @@ s.do("run 60").key("enter", 60).look().key("escape", 30).look().key("down", 20).
 silent, menu, c = looks(s)
 check(silent.state == "PLAYING" and 20 <= silent.frame <= 26, f"without sound: {silent}")
 check(menu.state == "STOPPED" and c.state == "PLAYING", f"menu: {menu} {c}")
+
+# The gamepad's menus: over a movie it holds it, and over the list it has QUIT. View and Home do nothing.
+s = Script({"b.mtv": movie(900)}, ["."])
+def pad(b, then=30):
+    s.do(f"pad 0 press {b}", "run 3", f"pad 0 release {b}", f"run {then}")
+s.do("pad 0 connect western sticks", "run 60")
+pad("a", 60), pad("start"), s.look(), pad("start"), s.look(), pad("select"), pad("home"), pad("x"), s.look(), pad("start"), pad("b"), s.look()
+pad("start"), pad("right"), pad("a"), s.look(), pad("start"), pad("b"), pad("start"), pad("down"), pad("a", 1)
+s.do("wait exit 100", "expect exit 0")
+got = [p.state for p in looks(s)]
+check(got == ["PAUSED", "PLAYING", "PAUSED", "PLAYING", "STOPPED"], f"menus: {got}")
 print("ok")
